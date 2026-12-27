@@ -1,0 +1,59 @@
+name: Build arm64 APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'AppNest-Flutter-Source.zip'
+      - '.github/workflows/build-arm64.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source zip and commit contents
+        run: |
+          set -e
+          rm -rf _extracted
+          unzip -o AppNest-Flutter-Source.zip -d _extracted
+          find _extracted -maxdepth 3 | head -n 100
+          PROJECT=$(dirname "$(find _extracted -name pubspec.yaml | head -n 1)")
+          echo "Project dir: $PROJECT"
+          test -n "$PROJECT"
+          cat "$PROJECT/pubspec.yaml"
+          cat "$PROJECT"/.github/workflows/* 2>/dev/null || true
+          rsync -a --exclude '.github' --exclude 'build' --exclude '.dart_tool' "$PROJECT"/ ./
+          rm -rf _extracted
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- . ':!.github'
+          if git diff --cached --quiet; then
+            echo "Source contents already committed"
+          else
+            git commit -m "Add AppNest Flutter source contents"
+            git push
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build arm64 release APK
+        run: |
+          flutter --version
+          flutter pub get
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          ls -lh build/app/outputs/flutter-apk/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appnests-arm64-apk
+          path: build/app/outputs/flutter-apk/*arm64*.apk
+          if-no-files-found: error
